@@ -1,0 +1,577 @@
+import sys
+import numpy as np
+import math
+import os
+import numpy
+import matplotlib
+from matplotlib.figure import Figure
+import matplotlib.pyplot as plt
+from matplotlib.figure import Figure
+from numpy.random import rand
+import datetime
+import scipy.ndimage as ndimage 
+from PIL import Image
+from scipy import misc
+from scipy import signal
+from scipy import stats
+from scipy import *
+import cv2
+
+matplotlib.pyplot.close("all")
+
+def Read_In(Datei):
+    Daten=[]
+    for line in open(Datei).readlines():
+        Daten.append(line.split('\t'))
+    return(Daten)
+
+folder = r'C:\Users\muhammad.farooq\Desktop\FOlder for programming\AFM drift compensation and image aligment\Uzair same region\Na from SLG+ no pd(2024-06-12)\Processed\Callibrated spot1'
+
+file1 = 'asgrowntopo.txt'
+file2 = 'NH4OHtopo.txt'
+
+Datei1 = os.path.join(folder, file1)
+Datei2 = os.path.join(folder, file2)
+
+Daten_image1 = Read_In(Datei1)
+Daten_image2 = Read_In(Datei2)
+
+lenx = len(Daten_image1)
+leny = len(Daten_image1)
+
+Array_image1 = np.ndarray(shape=(lenx, leny), dtype=float, order='F')
+Array_image2 = np.ndarray(shape=(lenx, leny), dtype=float, order='F')
+
+for i in range(0, lenx):
+    for j in range(0, leny):
+        Array_image1[i][j] = float(Daten_image1[i][j])
+        Array_image2[i][j] = float(Daten_image2[i][j])
+
+Array_image1 = np.rot90(Array_image1)
+Array_image1 = np.rot90(Array_image1)
+Array_image2 = np.rot90(Array_image2)
+Array_image2 = np.rot90(Array_image2)
+
+image2 = Array_image2.copy()
+
+num_iterations = 6
+
+# Load KPFM data files
+file_kpfm1 = 'asgrownKPFM.txt'
+file_kpfm2 = 'NH4OHKPFM.txt'
+
+Datei_kpfm1 = os.path.join(folder, file_kpfm1)
+Datei_kpfm2 = os.path.join(folder, file_kpfm2)
+
+Daten_kpfm1 = Read_In(Datei_kpfm1)
+Daten_kpfm2 = Read_In(Datei_kpfm2)
+
+Array_kpfm1 = np.ndarray(shape=(lenx, leny), dtype=float, order='F')
+Array_kpfm2 = np.ndarray(shape=(lenx, leny), dtype=float, order='F')
+
+for i in range(0, lenx):
+    for j in range(0, leny):
+        Array_kpfm1[i][j] = float(Daten_kpfm1[i][j])
+        Array_kpfm2[i][j] = float(Daten_kpfm2[i][j])
+
+Array_kpfm1 = np.rot90(Array_kpfm1)
+Array_kpfm1 = np.rot90(Array_kpfm1)
+Array_kpfm2 = np.rot90(Array_kpfm2)
+Array_kpfm2 = np.rot90(Array_kpfm2)
+
+KPFM_image2 = Array_kpfm2.copy()
+
+for iteration in range(num_iterations):
+    testing = []
+    counting = []
+    start = -20
+    for i in range(0, 800):
+        M = cv2.getRotationMatrix2D((510, 510), (start + i * 0.1), 1)
+        rotated = cv2.warpAffine(image2, M, (1020, 1020))
+        R = np.corrcoef(Array_image1.flat, rotated.flat)
+        testing.append(R[0, 1])
+        counting.append(i)
+    indexof = testing.index(max(testing))
+    best_match = start + (counting[indexof] * 0.1)
+    M = cv2.getRotationMatrix2D((510, 510), best_match, 1)
+    rotated = cv2.warpAffine(image2, M, (1020, 1020))
+
+    print(f"Iteration {iteration + 1} - Best rotation angle: {best_match}")
+
+    R = np.corrcoef(Array_image1.flat, image2.flat)
+    print(f"Iteration {iteration + 1} - Correlation coefficient before translation: {R[0, 1]}")
+
+    testing = []
+    counting = []
+    start = -50
+    for i in range(0, 100):
+        M = np.float32([[1, 0, start + i], [0, 1, 0]])
+        shifted = cv2.warpAffine(rotated, M, (rotated.shape[1], rotated.shape[0]))
+        R = np.corrcoef(Array_image1.flat, shifted.flat)
+        testing.append(R[0, 1])
+        counting.append(i)
+    indexof = testing.index(max(testing))
+    best_matchx = start + (counting[indexof])
+
+    testing = []
+    counting = []
+    start = -50
+    for i in range(0, 100):
+        M = np.float32([[1, 0, best_matchx], [0, 1, start + i]])
+        shifted = cv2.warpAffine(rotated, M, (rotated.shape[1], rotated.shape[0]))
+        R = np.corrcoef(Array_image1.flat, shifted.flat)
+        testing.append(R[0, 1])
+        counting.append(i)
+    indexof = testing.index(max(testing))
+    best_matchy = start + (counting[indexof])
+
+    print(f"Iteration {iteration + 1} - Best x-shift: {best_matchx}")
+    print(f"Iteration {iteration + 1} - Best y-shift: {best_matchy}")
+
+    M = np.float32([[1, 0, best_matchx], [0, 1, best_matchy ]])
+    shifted = cv2.warpAffine(rotated, M, (rotated.shape[1], rotated.shape[0]))
+
+    R = np.corrcoef(Array_image1.flat, shifted.flat)
+    print(f"Iteration {iteration + 1} - Correlation coefficient after translation: {R[0, 1]}")
+
+    image2 = shifted
+    
+    # Now perform the same operations on KPFM2
+    M_kpfm = cv2.getRotationMatrix2D((510, 510), best_match, 1)
+    rotated_kpfm = cv2.warpAffine(KPFM_image2, M_kpfm, (1020, 1020))
+    M_kpfm_final = np.float32([[1, 0, best_matchx], [0, 1, best_matchy]])
+    shifted_kpfm2 = cv2.warpAffine(rotated_kpfm, M_kpfm_final, (rotated_kpfm.shape[1], rotated_kpfm.shape[0]))
+    KPFM_image2 = shifted_kpfm2
+
+# Plot figures, profiles, etc.
+
+
+fig, ((ax0, ax1, ax2), (ax3, ax4, ax5)) = plt.subplots(2, 3, figsize=(15.0, 10.0))
+
+# Plot Image 1 with title
+ax0.imshow(Array_image1, cmap='viridis')
+ax0.set_title('Image 1')
+
+
+# Plot Original Image 2 with title
+ax1.imshow(Array_image2, cmap='viridis')
+ax1.set_title('Image 2 (Unprocessed)')
+
+
+# Plot Translated Image 2 with title
+ax2.imshow(shifted, cmap='viridis')
+ax2.set_title('Image 2 (Processed)')
+
+
+
+
+cropped_image1 = Array_image1[100:900, 100:900]
+ax4.imshow(cropped_image1, cmap='viridis')
+ax4.set_title('Cropped Image 1')
+ax4.axvline(x=100, color='b', label='axvline - full height')
+ax4.axvline(x=400, color='b', label='axvline - full height')
+ax4.axhline(y=20, color='b', label='axvline - full height')
+ax4.axhline(y=320, color='b', label='axvline - full height')
+
+
+cropped_image2 = shifted[100:900, 100:900]
+ax5.imshow(cropped_image2, cmap='viridis')
+ax5.set_title('Cropped Image 2')
+ax5.axvline(x=100, color='b', label='axvline - full height')
+ax5.axvline(x=400, color='b', label='axvline - full height')
+ax5.axhline(y=20, color='b', label='axvline - full height')
+ax5.axhline(y=320, color='b', label='axvline - full height')
+#cropped_image1b = cropped_image1[150:450, 120:420]
+#cropped_image2b = cropped_image2[150:450, 120:420]
+
+cropped_image1b = cropped_image1
+cropped_image2b = cropped_image2
+#cropped_image1b = cropped_image1[30:300, 200:500]
+#cropped_image2b = cropped_image2[30:300, 200:500]
+
+
+# Display further cropped images
+fig, (ax6, ax7) = plt.subplots(1, 2, figsize=(10.0, 5.0))
+
+#ax6.imshow(cropped_image1b, cmap='viridis', extent=[0, len(cropped_image1b) * length_per_pixel, 0, len(cropped_image1b[0]) * length_per_pixel])
+ax6.imshow(cropped_image1b, cmap='viridis')
+
+ax6.set_title('Cropped Image 1b')
+
+
+#ax7.imshow(cropped_image2b, cmap='viridis', extent=[0, len(cropped_image2b) * length_per_pixel, 0, len(cropped_image2b[0]) * length_per_pixel])
+ax7.imshow(cropped_image2b, cmap='viridis')
+ax7.set_title('Cropped Image 2b')
+
+
+# Further processing of correlation coefficients
+R = np.corrcoef(cropped_image1b.flat, cropped_image2b.flat)
+print("Here is the correlation coeff after:")
+print(R[0, 1])
+# Crop KPFM1 and KPFM2 similar to image1 and image2
+cropped_kpfm1 = Array_kpfm1[100:900, 100:900]
+cropped_kpfm2 = shifted_kpfm2[100:900, 100:900]
+
+
+cropped_kpfm1b = cropped_kpfm1
+cropped_kpfm2b = cropped_kpfm2
+#cropped_kpfm1b = cropped_kpfm1[30:300, 200:500]
+#cropped_kpfm2b = cropped_kpfm2[30:300, 200:500]
+
+
+# Plot cropped KPFM1 and transformed KPFM2
+
+fig, (ax8, ax9) = plt.subplots(1, 2, figsize=(10.0, 5.0))
+
+ax8.imshow(cropped_image1b, cmap='afmhot')
+ax8.set_title('Cropped topo1')
+
+
+ax9.imshow(cropped_image2b, cmap='afmhot')
+ax9.set_title('Transformed and Cropped topo2')
+
+
+
+
+
+
+fig, (ax8, ax9) = plt.subplots(1, 2, figsize=(10.0, 5.0))
+
+ax8.imshow(cropped_kpfm1b, cmap='afmhot',vmin=0,vmax=0.5)
+ax8.set_title('Cropped KPFM1')
+
+
+ax9.imshow(cropped_kpfm2b, cmap='afmhot',vmin=-0.5,vmax=0.5)
+ax9.set_title('Transformed and Cropped KPFM2')
+
+
+R0 = np.corrcoef(cropped_image1b.flat, cropped_image2b.flat)
+print("Here is the correlation coeff of the topo:")
+print(R0[0, 1])
+
+R1 = np.corrcoef(cropped_kpfm1b.flat, cropped_kpfm2b.flat)
+print("Here is the correlation coeff of the KPFM:")
+print(R1[0, 1])
+
+
+plt.show()
+
+
+fig, (ax8) = plt.subplots(1, 1, figsize=(10.0, 5.0))
+
+im8=ax8.imshow(cropped_kpfm1b-cropped_kpfm2b, cmap='afmhot')
+
+cbar8 = fig.colorbar(im8, ax=ax8)
+
+ax8.set_title('difference KPFM')
+
+
+KPFM2 = Array_kpfm2[100:900, 100:900]  #
+processed_kpfm2 = shifted_kpfm2[100:900, 100:900]
+
+
+
+
+
+image2 = Array_image2[100:900, 100:900]
+processed_image2 = shifted[100:900, 100:900]
+
+
+# This code is to check the correlation cooficient of ToPo2 and KPFM2 , before and after applying all the transformations
+fig, (ax10, ax11) = plt.subplots(1, 2, figsize=(10.0, 5.0))
+
+ax10.imshow(image2, cmap='afmhot')
+ax10.set_title('Image2unprocessed')
+
+
+ax11.imshow(KPFM2, cmap='afmhot')
+ax11.set_title('Image2unprocessed KPFM')
+
+
+R0 = np.corrcoef(image2.flat, KPFM2.flat)
+print("Correlation coeff of the topo and KPFM before processing:")
+print(R0[0, 1])
+
+# This code is to check the correlation cooficient of ToPo2 and KPFM2 , before and after applying all the transformations
+fig, (ax12, ax13) = plt.subplots(1, 2, figsize=(10.0, 5.0))
+
+ax12.imshow(processed_image2, cmap='afmhot')
+ax12.set_title('Image2processed')
+
+
+ax13.imshow(processed_kpfm2, cmap='afmhot')
+#ax13.imshow(processed_kpfm2, cmap='afmhot',vmin=-1,vmax=1) if the Image is ot good, play with the range
+ax13.set_title('Image2processed KPFM')
+
+R0 = np.corrcoef(processed_image2.flat, processed_kpfm2.flat)
+print("Correlation coeff of the topo and KPFM after processing:")
+print(R0[0, 1])
+
+
+# Overlay unprocessed images
+fig, (ax14, ax15) = plt.subplots(1, 2, figsize=(15, 8))
+
+ax14.imshow(image2, cmap='afmhot')
+ax14.imshow(KPFM2, cmap='jet', alpha=0.8)
+ax14.set_title('Overlay of Image2 and KPFM2 (Unprocessed)')
+
+ax15.imshow(processed_image2, cmap='afmhot')
+ax15.imshow(processed_kpfm2, cmap='jet', alpha=0.8)
+ax15.set_title('Overlay of Processed Image2 and Processed KPFM2')
+
+plt.show()
+
+
+import imageio
+
+
+
+fig, (ax8) = plt.subplots(1, 1, figsize=(10.0, 5.0))
+
+im8=ax8.imshow(cropped_kpfm1b-cropped_kpfm2b, cmap='afmhot')
+
+cbar8 = fig.colorbar(im8, ax=ax8)
+
+ax8.set_title('difference KPFM')
+
+
+# Assuming cropped_image1b, cropped_image2b, cropped_kpfm1b, and cropped_kpfm2b are already defined
+
+# Define micrometers per pixel
+micrometers_per_pixel = 3.56 / 1020  # Micrometers per pixel
+
+# Define axis values in micrometers
+x_axis = np.arange(0, cropped_image1b.shape[1]) * micrometers_per_pixel
+y_axis = np.arange(0, cropped_image1b.shape[0]) * micrometers_per_pixel
+
+# Plot cropped_image1b
+plt.figure(figsize=(6, 6))
+plt.imshow(cropped_image1b, cmap='viridis', extent=[0, cropped_image1b.shape[1] * micrometers_per_pixel, 0, cropped_image1b.shape[0] * micrometers_per_pixel])
+plt.title('Cropped Image 1b')
+plt.xlabel('Micrometers')
+plt.ylabel('Micrometers')
+plt.show()
+
+# Plot cropped_image1b- cropped_image2b
+plt.figure(figsize=(6, 6))
+plt.imshow(cropped_image1b-cropped_image2b, cmap='viridis', extent=[0, cropped_image1b.shape[1] * micrometers_per_pixel, 0, cropped_image1b.shape[0] * micrometers_per_pixel])
+plt.title('Difference of Topography')
+plt.xlabel('Micrometers')
+plt.ylabel('Micrometers')
+plt.show()
+
+# Plot cropped_image2b
+plt.figure(figsize=(6, 6))
+plt.imshow(cropped_image2b, cmap='viridis', extent=[0, cropped_image2b.shape[1] * micrometers_per_pixel, 0, cropped_image2b.shape[0] * micrometers_per_pixel])
+plt.title('Cropped Image 2b')
+plt.xlabel('Micrometers')
+plt.ylabel('Micrometers')
+plt.show()
+
+# Plot cropped_kpfm1b
+plt.figure(figsize=(6, 6))
+plt.imshow(cropped_kpfm1b, cmap='viridis', extent=[0, cropped_kpfm1b.shape[1] * micrometers_per_pixel, 0, cropped_kpfm1b.shape[0] * micrometers_per_pixel])
+plt.title('Cropped KPFM1b')
+plt.xlabel('Micrometers')
+plt.ylabel('Micrometers')
+plt.show()
+
+# Plot cropped_kpfm2b
+plt.figure(figsize=(6, 6))
+plt.imshow(cropped_kpfm2b, cmap='viridis', extent=[0, cropped_kpfm2b.shape[1] * micrometers_per_pixel, 0, cropped_kpfm2b.shape[0] * micrometers_per_pixel])
+plt.title('Cropped KPFM2b')
+plt.xlabel('Micrometers')
+plt.ylabel('Micrometers')
+plt.show()
+
+
+# Assuming cropped_image1b, cropped_image2b, cropped_kpfm1b, and cropped_kpfm2b are already defined
+
+# Define micrometers per pixel
+micrometers_per_pixel = 3.56 / 1020  # Micrometers per pixel
+
+# Define directory to save the files
+directory = r'add your output folder'
+
+# Save cropped_image1b
+imageio.imwrite(directory + r'\Asgrowntopo.tif', cropped_image1b)
+
+# Save cropped_image2b
+imageio.imwrite(directory + r'\NH4OHtopo.tif', cropped_image2b)
+
+# Save cropped_kpfm1b
+imageio.imwrite(directory + r'\NH4OHKPFM.tif', cropped_kpfm1b)
+
+# Save cropped_kpfm2b
+imageio.imwrite(directory + r'\AsgrownKPFM.tif', cropped_kpfm2b)
+# save the difference
+imageio.imwrite(directory + r'\Asgrown-NH4OH.tif', cropped_kpfm1b-cropped_kpfm2b)
+
+imageio.imwrite(directory + r'\Topography difference.tif', cropped_image1b-cropped_image2b)
+
+
+# This part is to check the correlation cooficient without the high dot on Cd2+ image.
+
+
+cropped_image1_1 = Array_image1[100:700, 100:700]
+ax4.imshow(cropped_image1, cmap='viridis')
+ax4.set_title('Cropped Image 1_1')
+ax4.axvline(x=100, color='b', label='axvline - full height')
+ax4.axvline(x=400, color='b', label='axvline - full height')
+ax4.axhline(y=20, color='b', label='axvline - full height')
+ax4.axhline(y=320, color='b', label='axvline - full height')
+
+
+cropped_image2_2 = shifted[100:700, 100:700]
+ax5.imshow(cropped_image2, cmap='viridis')
+ax5.set_title('Cropped Image 2_2')
+ax5.axvline(x=100, color='b', label='axvline - full height')
+ax5.axvline(x=400, color='b', label='axvline - full height')
+ax5.axhline(y=20, color='b', label='axvline - full height')
+ax5.axhline(y=320, color='b', label='axvline - full height')
+
+R = np.corrcoef(cropped_image1_1.flat, cropped_image2_2.flat)
+print("Here is the new correlation coeff after:")
+print(R[0, 1])
+
+
+import os
+import numpy as np
+import matplotlib.pyplot as plt
+from skimage import io, color
+
+# Define the folder where files will be saved (set your desired path here)
+output_folder = r"add your output folder"
+
+# Create the folder if it doesn't exist
+os.makedirs(output_folder, exist_ok=True)
+
+# Load the work function images
+image_before = io.imread(r"Folder to KPFM TIF images")
+image_after = io.imread(r"Folder to KPFM TIF images")
+
+# Convert to grayscale if the image is RGB
+def to_grayscale(image):
+    if image.ndim == 3:
+        return color.rgb2gray(image)
+    return image
+
+# Create a grid and calculate average work function
+def create_grid_with_values(image, grid_size=(50, 50), title=""):
+    gray_image = to_grayscale(image)
+    height, width = gray_image.shape
+    grid_height = height // grid_size[0]
+    grid_width = width // grid_size[1]
+
+    avg_values = np.zeros(grid_size)
+    
+    fig, ax = plt.subplots(figsize=(12, 8))
+    ax.imshow(gray_image, cmap='gray')
+    
+    for i in range(grid_size[0]):
+        for j in range(grid_size[1]):
+            # Calculate grid box boundaries
+            start_row = i * grid_height
+            end_row = (i + 1) * grid_height if i < grid_size[0] - 1 else height
+            start_col = j * grid_width
+            end_col = (j + 1) * grid_width if j < grid_size[1] - 1 else width
+            
+            # Extract grid cell
+            grid_cell = gray_image[start_row:end_row, start_col:end_col]
+            avg_value = np.mean(grid_cell)
+            avg_values[i, j] = avg_value
+            
+            # Draw rectangle
+            rect = plt.Rectangle((start_col, start_row), grid_width, grid_height, 
+                                 linewidth=1, edgecolor='r', facecolor='none')
+            ax.add_patch(rect)
+
+    plt.title(title)
+    plt.axis('off')
+    plt.show()
+    
+    return avg_values
+
+# Create grids and calculate average values
+avg_values_before = create_grid_with_values(image_before, title="As-grown")
+avg_values_after = create_grid_with_values(image_after, title="NH4OH")
+
+# Calculate the difference in average values
+avg_difference = avg_values_after - avg_values_before
+
+# Define ranges for percentage calculation
+ranges = [(-1.0, -0.9), (-0.9, -0.8), (-0.8, -0.7), (-0.7, -0.6), (-0.6, -0.5),
+          (-0.5, -0.4), (-0.4, -0.3), (-0.3, -0.2), (-0.2, -0.1), (-0.1, 0.0)]
+
+# Function to calculate percentages of grid cells in each range
+def calculate_percentages(avg_difference, ranges):
+    total_cells = avg_difference.size
+    percentages = []
+    
+    for r in ranges:
+        count_in_range = np.sum((avg_difference >= r[0]) & (avg_difference < r[1]))
+        percentage = (count_in_range / total_cells) * 100
+        percentages.append(percentage)
+    
+    return percentages
+
+# Calculate the percentages
+percentages = calculate_percentages(avg_difference, ranges)
+
+# Save the percentages to a text file
+# percentages_file_path = os.path.join(output_folder, "asgrown-NH4OH percentages.txt")
+# with open(percentages_file_path, 'w') as f:
+#     for r, p in zip(ranges, percentages):
+#         f.write(f"Percentage of grid cells in range {r[0]} to {r[1]} eV: {p:.2f}%\n")
+
+# Plot the difference grid with a color bar and save it as both PNG and SVG
+def plot_difference_grid(avg_difference, title="Difference in Work Function (asgrown-NH4OH)", save_base_name=None):
+    fig, ax = plt.subplots(figsize=(12, 8))
+    # Plotting the difference with color scale from -1 to 0 as per request
+    cax = ax.imshow(avg_difference, cmap='coolwarm', vmin=-1, vmax=0)
+    
+    # Add colorbar for the scale
+    cbar = fig.colorbar(cax, ax=ax)
+    cbar.set_label('Work Function Difference (eV)', fontsize=12)
+    
+    plt.title(title)
+    plt.axis('off')
+    
+    # Save the image as PNG and SVG if save_base_name is provided
+    # if save_base_name:
+    #     plt.savefig(save_base_name + ".png", bbox_inches='tight', format='png')
+    #     plt.savefig(save_base_name + ".svg", bbox_inches='tight', format='svg')
+    
+    plt.show()
+
+# Plot the difference grid without saving
+difference_image_base_path = os.path.join(output_folder, "difference asgrown-NH4OH")
+plot_difference_grid(avg_difference)  # No saving now
+
+# Plot the histogram for reference and save it as both PNG and SVG
+def plot_histogram(avg_difference, save_base_name=None):
+    plt.figure(figsize=(10, 6))
+    
+    # Flatten the array to create a histogram
+    plt.hist(avg_difference.flatten(), bins=50, color='blue', alpha=0.7)
+    
+    # Set the range of x-axis
+    plt.xlim(-1, 0)
+    
+    plt.title("Histogram of Work Function Differences (Asgrown-NH4OH)", fontsize=14)
+    plt.xlabel("Work Function Difference (eV)", fontsize=12)
+    plt.ylabel("Number of Pixels", fontsize=12)
+    plt.grid()
+    
+    # Save the histogram as PNG and SVG if save_base_name is provided
+    # if save_base_name:
+    #     plt.savefig(save_base_name + ".png", bbox_inches='tight', format='png')
+    #     plt.savefig(save_base_name + ".svg", bbox_inches='tight', format='svg')
+    
+    plt.show()
+
+# Plot histogram without saving
+histogram_image_base_path = os.path.join(output_folder, "histogram Asgrown-NH4OH")
+plot_histogram(avg_difference)  # No saving now
+
+print(f"Results ready in: {output_folder}")
